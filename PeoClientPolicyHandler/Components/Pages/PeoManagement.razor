@@ -1,0 +1,244 @@
+@page "/peo-management"
+@inject PolicyService PolicySvc
+
+<PageTitle>PEO Management – PEO/Client Handler</PageTitle>
+
+<div class="d-flex align-items-center mb-4">
+    <h2 class="mb-0">PEO Management</h2>
+    <small class="text-muted ms-3">All PEO Master/Client structures and single-policy PEO/Client indicators</small>
+</div>
+
+@if (structures is null || singlePeo is null)
+{
+    <p><em>Loading…</em></p>
+}
+else
+{
+    @* ── PEO Engine: Master / Client Structures ──────────────────────────── *@
+    <div class="d-flex align-items-center mb-2">
+        <h5 class="mb-0">
+            <span class="badge bg-danger me-2">PEO Engine</span>
+            Master / Client Structures
+        </h5>
+        <span class="badge bg-secondary ms-2">@structures.Count structure(s)</span>
+    </div>
+
+    @if (!structures.Any())
+    {
+        <div class="alert alert-secondary mb-4">No PEO Master/Client structures found.</div>
+    }
+    else
+    {
+        @foreach (var s in structures)
+        {
+            <div class="card mb-4 border-danger">
+                <div class="card-header bg-danger text-white d-flex align-items-center justify-content-between">
+                    <div>
+                        <span class="fw-bold fs-5">@s.Master.Description</span>
+                        <span class="badge bg-light text-dark ms-2">PEO ID: @s.Master.PeoId</span>
+                    </div>
+                    <div class="text-end">
+                        <span class="badge bg-light text-dark me-1">
+                            Master Code: @s.Master.Rules – @LeasingCodeLabel(s.Master.Rules)
+                        </span>
+                        <a href="/policy/@Uri.EscapeDataString(s.Master.MasterPolicy)"
+                           class="btn btn-sm btn-light ms-2">
+                            Open Master Policy
+                        </a>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    <table class="table table-bordered table-sm mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width:40px;"></th>
+                                <th>Policy</th>
+                                <th>Policy Holder</th>
+                                <th>Role</th>
+                                <th>Leasing Code</th>
+                                <th>Eff Date</th>
+                                <th>Exp Date</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @* Master row *@
+                            <tr class="table-danger">
+                                <td class="text-center">
+                                    <span title="Master">🏢</span>
+                                </td>
+                                <td><strong>@s.Master.MasterPolicy</strong></td>
+                                <td><strong>@s.MasterPolicy.PolicyHolder</strong></td>
+                                <td><span class="badge bg-danger">Master</span></td>
+                                <td>
+                                    <span class="badge bg-info text-dark">
+                                        @s.Master.Rules – @LeasingCodeLabel(s.Master.Rules)
+                                    </span>
+                                </td>
+                                <td>@s.MasterPolicy.EffDate.ToShortDateString()</td>
+                                <td>@s.MasterPolicy.ExpDate.ToShortDateString()</td>
+                                <td>
+                                    <a href="/policy/@Uri.EscapeDataString(s.Master.MasterPolicy)"
+                                       class="btn btn-sm btn-outline-danger">Open</a>
+                                </td>
+                            </tr>
+                            @* Client rows *@
+                            @foreach (var c in s.Clients)
+                            {
+                                <tr>
+                                    <td class="text-center text-muted ps-4">└</td>
+                                    <td class="ps-4">@c.Detail.ClientPolicy</td>
+                                    <td>@c.ClientPolicy.PolicyHolder</td>
+                                    <td><span class="badge bg-warning text-dark">Client</span></td>
+                                    <td>
+                                        <span class="badge bg-info text-dark">
+                                            @c.Detail.Rules – @LeasingCodeLabel(c.Detail.Rules)
+                                        </span>
+                                    </td>
+                                    <td>@c.ClientPolicy.EffDate.ToShortDateString()</td>
+                                    <td>@c.ClientPolicy.ExpDate.ToShortDateString()</td>
+                                    <td>
+                                        <a href="/policy/@Uri.EscapeDataString(c.Detail.ClientPolicy)"
+                                           class="btn btn-sm btn-outline-warning">Open</a>
+                                    </td>
+                                </tr>
+                            }
+                            @if (!s.Clients.Any())
+                            {
+                                <tr>
+                                    <td colspan="8" class="text-muted ps-4 fst-italic">
+                                        No client policies linked yet.
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="card-footer text-muted small">
+                    @s.Clients.Count client(s) linked &nbsp;|&nbsp;
+                    Chain ID: @(s.Master.ChainId ?? "N/A")
+                </div>
+            </div>
+        }
+    }
+
+    <hr class="my-4" />
+
+    @* ── Single-Policy PEO/Client ─────────────────────────────────────────── *@
+    <div class="d-flex align-items-center mb-2">
+        <h5 class="mb-0">
+            <span class="badge bg-primary me-2">Single-PEO</span>
+            Single-Policy PEO/Client Structures
+        </h5>
+        <span class="badge bg-secondary ms-2">@singlePeo.Count policy/policies</span>
+        <small class="text-muted ms-3">
+            Not in PEO_MASTER/PEO_DETAIL — leasing code and P/C flags managed directly on the policy.
+        </small>
+    </div>
+
+    @if (!singlePeo.Any())
+    {
+        <div class="alert alert-secondary">No single-policy PEO/Client structures found.</div>
+    }
+    else
+    {
+        <table class="table table-bordered table-hover">
+            <thead class="table-dark">
+                <tr>
+                    <th>Policy Number</th>
+                    <th>Policy Holder</th>
+                    <th>Leasing Code</th>
+                    <th>Eff Date</th>
+                    <th>Exp Date</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in singlePeo)
+                {
+                    <tr>
+                        <td>@r.Policy.PolicyNumber</td>
+                        <td>@r.Policy.PolicyHolder</td>
+                        <td>
+                            @if (r.EffectiveLeasingCode.HasValue)
+                            {
+                                <span class="badge bg-info text-dark">
+                                    @r.EffectiveLeasingCode – @LeasingCodeLabel(r.EffectiveLeasingCode.Value)
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="text-danger fw-bold">⚠ Not set</span>
+                            }
+                        </td>
+                        <td>@r.Policy.EffDate.ToShortDateString()</td>
+                        <td>@r.Policy.ExpDate.ToShortDateString()</td>
+                        <td>
+                            <a href="/policy/@Uri.EscapeDataString(r.Policy.PolicyNumber)"
+                               class="btn btn-sm btn-outline-primary">Open</a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    @* ── WCPOLS Summary ───────────────────────────────────────────────────── *@
+    <hr class="my-4" />
+    <h5><span class="badge bg-dark me-2">WCPOLS</span>Reporting Summary</h5>
+    <div class="row g-3">
+        <div class="col-md-4">
+            <div class="card border-danger">
+                <div class="card-body">
+                    <h6 class="card-title text-danger">PEO Engine Structures</h6>
+                    <p class="card-text display-6 fw-bold">@structures.Count</p>
+                    <small class="text-muted">Leasing code sourced from PEO_MASTER / PEO_DETAIL</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-warning">
+                <div class="card-body">
+                    <h6 class="card-title text-warning">Total Client Policies</h6>
+                    <p class="card-text display-6 fw-bold">@structures.Sum(s => s.Clients.Count)</p>
+                    <small class="text-muted">Across all PEO Master structures</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-primary">
+                <div class="card-body">
+                    <h6 class="card-title text-primary">Single-PEO Policies</h6>
+                    <p class="card-text display-6 fw-bold">@singlePeo.Count</p>
+                    <small class="text-muted">
+                        @singlePeo.Count(r => !r.EffectiveLeasingCode.HasValue) unset leasing code(s)
+                    </small>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    List<PeoStructureVm>? structures;
+    List<PolicySearchResultVm>? singlePeo;
+
+    protected override async Task OnInitializedAsync()
+    {
+        structures = await PolicySvc.GetAllPeoStructuresAsync();
+        singlePeo  = await PolicySvc.GetSinglePeoPoliciesAsync();
+    }
+
+    static string LeasingCodeLabel(int code) => code switch
+    {
+        1 => "Full Leasing",
+        2 => "Partial Leasing",
+        3 => "Admin Services Only",
+        4 => "Staff Leasing",
+        5 => "Employee Leasing – General",
+        6 => "Professional Employer Org",
+        7 => "Temporary Staffing",
+        8 => "Other Arrangement",
+        _ => string.Empty
+    };
+}

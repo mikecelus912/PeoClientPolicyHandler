@@ -1,0 +1,591 @@
+@page "/policy/{PolicyNumber}"
+@inject PolicyService PolicySvc
+@inject NavigationManager Nav
+
+<PageTitle>Policy @PolicyNumber</PageTitle>
+
+@if (vm is null)
+{
+    <p><em>Loading…</em></p>
+}
+else
+{
+    <div class="d-flex align-items-center mb-3">
+        <a href="/" class="btn btn-outline-secondary btn-sm me-3">← Back to Search</a>
+        <h2 class="mb-0">
+            @vm.Policy.PolicyHolder
+            <small class="text-muted fs-6">(@vm.Policy.PolicyNumber)</small>
+        </h2>
+        <span class="ms-3">@RoleBadge(vm)</span>
+    </div>
+
+    @* PEO Engine banner *@
+    @if (vm.IsManagedByPeoEngine)
+    {
+        <div class="alert alert-warning d-flex align-items-center gap-2">
+            <span class="fw-bold">PEO Engine Managed</span>
+            <span>—</span>
+            <span>
+                This policy is a <strong>@vm.PeoRole</strong> in the PEO Client Management system.
+                PEO fields are <strong>read-only</strong> here. Use the existing EN transaction
+                / PEO Client Management flow to make changes.
+            </span>
+        </div>
+    }
+    else
+    {
+        <div class="alert alert-info">
+            Single-policy PEO/Client structure — fields are editable on this screen.
+        </div>
+    }
+
+    @* Tab navigation *@
+    <ul class="nav nav-tabs mb-3">
+        <li class="nav-item">
+            <button class="nav-link @(activeTab == "general" ? "active" : "")"
+                    @onclick='() => activeTab = "general"'>
+                General
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(activeTab == "namedinsured" ? "active" : "")"
+                    @onclick='() => activeTab = "namedinsured"'>
+                Named Insureds / Locations
+            </button>
+        </li>
+        @if (vm.IsManagedByPeoEngine || peoRelVm is not null)
+        {
+            <li class="nav-item">
+                <button class="nav-link @(activeTab == "peorel" ? "active" : "")"
+                        @onclick='() => activeTab = "peorel"'>
+                    PEO Relationships
+                    @if (vm.PeoRole == "Master" && peoRelVm?.Clients.Count > 0)
+                    {
+                        <span class="badge bg-danger ms-1">@peoRelVm!.Clients.Count client(s)</span>
+                    }
+                </button>
+            </li>
+        }
+    </ul>
+
+    @* ── General Tab ─────────────────────────────────────────────────────── *@
+    @if (activeTab == "general")
+    {
+        <div class="card">
+            <div class="card-header fw-bold">General – Employee Leasing Policy Type Code</div>
+            <div class="card-body">
+                <div class="row mb-3">
+                    <div class="col-md-4">
+                        <label class="form-label">Employee Leasing Policy Type Code (1–8)</label>
+                        <select class="form-select @(vm.IsManagedByPeoEngine ? "bg-light" : "")"
+                                @bind="leasingCode"
+                                disabled="@vm.IsManagedByPeoEngine">
+                            <option value="0">— Select —</option>
+                            @for (int i = 1; i <= 8; i++)
+                            {
+                                <option value="@i">@i – @LeasingCodeLabel(i)</option>
+                            }
+                        </select>
+                        @if (vm.IsManagedByPeoEngine)
+                        {
+                            <div class="form-text text-warning">
+                                Managed via PEO Client Management (read-only)
+                            </div>
+                        }
+                    </div>
+                    @if (vm.IsManagedByPeoEngine && vm.PeoMaster is not null)
+                    {
+                        <div class="col-md-6 d-flex align-items-end">
+                            <div class="ms-3 p-3 bg-light rounded border w-100">
+                                <small class="text-muted d-block mb-1">PEO Master</small>
+                                <strong>@vm.PeoMaster.Description</strong>
+                                <div>
+                                    <span class="badge bg-danger me-1">Master Policy</span>
+                                    <a href="/policy/@Uri.EscapeDataString(vm.PeoMaster.MasterPolicy)">
+                                        @vm.PeoMaster.MasterPolicy
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                @if (!vm.IsManagedByPeoEngine)
+                {
+                    <div class="row g-2 mt-2 align-items-end">
+                        <div class="col-md-5">
+                            <label class="form-label">
+                                Reason for Change
+                                <span class="text-danger">*</span>
+                            </label>
+                            <input class="form-control @(showReasonError ? "is-invalid" : "")"
+                                   @bind="leasingChangeReason"
+                                   placeholder="e.g. Corrected leasing arrangement type" />
+                            @if (showReasonError)
+                            {
+                                <div class="invalid-feedback">A reason is required.</div>
+                            }
+                        </div>
+                        <div class="col-md-2">
+                            <button class="btn btn-primary w-100" @onclick="SaveLeasingCodeAsync">
+                                Save &amp; Record Transaction
+                            </button>
+                        </div>
+                    </div>
+                }
+
+                <AlertMessage Message="@generalMessage" IsError="@generalIsError" />
+            </div>
+        </div>
+
+        <div class="card mt-3">
+            <div class="card-header fw-bold">Reporting Preview – Effective Leasing Code (WCPOLS)</div>
+            <div class="card-body">
+                <p class="mb-0">
+                    Effective code for this policy:
+                    <strong class="fs-5 text-primary">
+                        @(effectiveLeasingCode.HasValue ? $"{effectiveLeasingCode} – {LeasingCodeLabel(effectiveLeasingCode.Value)}" : "Not Set")
+                    </strong>
+                    <small class="text-muted ms-2">(@effectiveLeasingSource)</small>
+                </p>
+            </div>
+        </div>
+
+        @* Transaction History *@
+        <div class="card mt-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span class="fw-bold">Leasing Code Change History</span>
+                <button class="btn btn-sm btn-outline-secondary"
+                        @onclick="() => showHistory = !showHistory">
+                    @(showHistory ? "Hide" : "Show")
+                </button>
+            </div>
+            @if (showHistory)
+            {   
+                <div class="card-body p-0">
+                    @if (!leasingHistory.Any())
+                    {
+                        <p class="p-3 text-muted mb-0">No changes recorded yet.</p>
+                    }
+                    else
+                    {
+                        <table class="table table-sm table-bordered mb-0">
+                            <thead class="table-secondary">
+                                <tr>
+                                    <th>Date / Time (UTC)</th>
+                                    <th>Changed By</th>
+                                    <th>Old Code</th>
+                                    <th>New Code</th>
+                                    <th>Source</th>
+                                    <th>Reason</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var h in leasingHistory)
+                                {
+                                    <tr>
+                                        <td>@h.ChangedDt.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                        <td>@h.ChangedBy</td>
+                                        <td>
+                                            @if (h.OldCode.HasValue)
+                                            {
+                                                <span class="badge bg-secondary">
+                                                    @h.OldCode – @LeasingCodeLabel(h.OldCode.Value)
+                                                </span>
+                                            }
+                                            else { <span class="text-muted">—</span> }
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-primary">
+                                                @h.NewCode – @LeasingCodeLabel(h.NewCode)
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-light text-dark border">
+                                                @h.ChangeSource
+                                            </span>
+                                        </td>
+                                        <td>@h.Reason</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            }
+        </div>
+    }
+
+    @* ── Named Insureds / Locations Tab ──────────────────────────────────── *@
+    @if (activeTab == "namedinsured")
+    {
+        <div class="card">
+            <div class="card-header fw-bold">Named Insureds / Locations – PEO Name Type</div>
+            <div class="card-body">
+                @if (!vm.Wclocnams.Any())
+                {
+                    <div class="alert alert-secondary">No named insured / location rows found for this policy.</div>
+                }
+                else
+                {
+                    <table class="table table-bordered table-sm">
+                        <thead class="table-secondary">
+                            <tr>
+                                <th>Loctypenum</th>
+                                <th>LocType</th>
+                                <th>Loc</th>
+                                <th>Insured Name</th>
+                                <th>PEO Name Type</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in vm.Wclocnams)
+                            {
+                                <tr class="@(row.LocType == "P" ? "table-info" : "")">
+                                    <td>@row.Loctypenum</td>
+                                    <td>
+                                        <span class="badge @LocTypeBadgeClass(row.LocType)">
+                                            @row.LocType
+                                        </span>
+                                    </td>
+                                    <td>@row.Loc</td>
+                                    <td>@row.InsuredName</td>
+                                    <td>
+                                        @if (vm.IsManagedByPeoEngine)
+                                        {
+                                            <span class="@(row.PeoFlag is not null ? "fw-bold" : "text-muted")">
+                                                @(row.PeoFlag?.PeoNameType ?? "—")
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <select class="form-select form-select-sm"
+                                                    value="@GetPendingFlag(row.Loctypenum)"
+                                                    @onchange="e => SetPendingFlag(row.Loctypenum, e.Value?.ToString())">
+                                                <option value="">— None —</option>
+                                                <option value="P">P – PEO</option>
+                                                <option value="C">C – Client</option>
+                                            </select>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (!vm.IsManagedByPeoEngine)
+                                        {
+                                            <button class="btn btn-sm btn-primary me-1"
+                                                    @onclick="() => SavePeoFlagAsync(row.Loctypenum)">
+                                                Save
+                                            </button>
+                                            @if (row.PeoFlag is not null)
+                                            {
+                                                <button class="btn btn-sm btn-outline-danger"
+                                                        @onclick="() => DeletePeoFlagAsync(row.Loctypenum)">
+                                                    Clear
+                                                </button>
+                                            }
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+
+                <AlertMessage Message="@namedInsuredMessage" IsError="@namedInsuredIsError" />
+
+                <div class="mt-3">
+                    <small class="text-muted">
+                        <strong>LocType key:</strong>
+                        <span class="badge bg-primary">P</span> PEO/Client Named Insured &nbsp;
+                        <span class="badge bg-success">N</span> Named Insured &nbsp;
+                        <span class="badge bg-secondary">L</span> Location
+                    </small>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ── PEO Relationships Tab ────────────────────────────────────────────── *@
+    @if (activeTab == "peorel" && peoRelVm is not null)
+    {
+        @if (peoRelVm.IsMaster)
+        {
+            <div class="card mb-3">
+                <div class="card-header fw-bold bg-danger text-white">
+                    PEO Master — @peoRelVm.PeoMaster!.Description
+                    <span class="badge bg-light text-dark ms-2">
+                        Leasing Code: @peoRelVm.PeoMaster.Rules – @LeasingCodeLabel(peoRelVm.PeoMaster.Rules)
+                    </span>
+                </div>
+                <div class="card-body">
+                    @if (!peoRelVm.Clients.Any())
+                    {
+                        <div class="alert alert-secondary">No client policies linked to this master yet.</div>
+                    }
+                    else
+                    {
+                        <h6 class="text-muted mb-3">Client Policies (@peoRelVm.Clients.Count)</h6>
+                        <table class="table table-bordered table-sm table-hover">
+                            <thead class="table-warning">
+                                <tr>
+                                    <th>Client Policy</th>
+                                    <th>Policy Holder</th>
+                                    <th>Leasing Code</th>
+                                    <th>Eff Date</th>
+                                    <th>Exp Date</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var c in peoRelVm.Clients)
+                                {
+                                    <tr>
+                                        <td>@c.Detail.ClientPolicy</td>
+                                        <td>@c.ClientPolicy.PolicyHolder</td>
+                                        <td>
+                                            <span class="badge bg-info text-dark">
+                                                @c.Detail.Rules – @LeasingCodeLabel(c.Detail.Rules)
+                                            </span>
+                                        </td>
+                                        <td>@c.ClientPolicy.EffDate.ToShortDateString()</td>
+                                        <td>@c.ClientPolicy.ExpDate.ToShortDateString()</td>
+                                        <td>
+                                            <a href="/policy/@Uri.EscapeDataString(c.Detail.ClientPolicy)"
+                                               class="btn btn-sm btn-outline-primary">
+                                                Open
+                                            </a>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            </div>
+        }
+
+        @if (peoRelVm.IsClient)
+        {
+            <div class="card mb-3">
+                <div class="card-header fw-bold bg-warning">
+                    PEO Client
+                    <span class="badge bg-dark ms-2">
+                        Leasing Code: @peoRelVm.PeoDetail!.Rules – @LeasingCodeLabel(peoRelVm.PeoDetail.Rules)
+                    </span>
+                </div>
+                <div class="card-body">
+                    @if (peoRelVm.PeoMaster is not null)
+                    {
+                        <div class="p-3 bg-light border rounded mb-3">
+                            <small class="text-muted d-block mb-1">Master Policy (PEO)</small>
+                            <strong class="fs-5">@peoRelVm.PeoMaster.Description</strong>
+                            <div class="mt-1">
+                                <span class="badge bg-danger me-1">Master</span>
+                                <a href="/policy/@Uri.EscapeDataString(peoRelVm.PeoMaster.MasterPolicy)">
+                                    @peoRelVm.PeoMaster.MasterPolicy
+                                </a>
+                                <span class="badge bg-info text-dark ms-2">
+                                    Master Code: @peoRelVm.PeoMaster.Rules – @LeasingCodeLabel(peoRelVm.PeoMaster.Rules)
+                                </span>
+                            </div>
+                            @if (peoRelVm.MasterPolicyRecord is not null)
+                            {
+                                <div class="text-muted small mt-1">
+                                    @peoRelVm.MasterPolicyRecord.PolicyHolder &nbsp;
+                                    @peoRelVm.MasterPolicyRecord.EffDate.ToShortDateString() – @peoRelVm.MasterPolicyRecord.ExpDate.ToShortDateString()
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (peoRelVm.SiblingClients.Any())
+                    {
+                        <h6 class="text-muted mb-2">Other clients under this master (@peoRelVm.SiblingClients.Count)</h6>
+                        <table class="table table-bordered table-sm table-hover">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Policy Number</th>
+                                    <th>Policy Holder</th>
+                                    <th>Leasing Code</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var s in peoRelVm.SiblingClients)
+                                {
+                                    <tr>
+                                        <td>@s.Detail.ClientPolicy</td>
+                                        <td>@s.ClientPolicy.PolicyHolder</td>
+                                        <td>
+                                            <span class="badge bg-info text-dark">
+                                                @s.Detail.Rules – @LeasingCodeLabel(s.Detail.Rules)
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <a href="/policy/@Uri.EscapeDataString(s.Detail.ClientPolicy)"
+                                               class="btn btn-sm btn-outline-secondary">
+                                                Open
+                                            </a>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            </div>
+        }
+    }
+}
+
+@code {
+    [Parameter] public string PolicyNumber { get; set; } = string.Empty;
+
+    PolicyDetailVm? vm;
+    PeoRelationshipsVm? peoRelVm;
+    string activeTab = "general";
+
+    // General tab
+    int leasingCode;
+    string? generalMessage;
+    bool generalIsError;
+    int? effectiveLeasingCode;
+    string effectiveLeasingSource = string.Empty;
+
+    // Named Insured tab
+    Dictionary<string, string> pendingFlags = new();
+    string? namedInsuredMessage;
+    bool namedInsuredIsError;
+
+    // Reason for change
+    string leasingChangeReason = string.Empty;
+    bool showReasonError;
+    bool showHistory;
+    List<LeasingCodeTransaction> leasingHistory = new();
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        var pol = Uri.UnescapeDataString(PolicyNumber);
+        vm = await PolicySvc.GetPolicyDetailAsync(pol);
+        if (vm is null) return;
+
+        leasingCode = vm.IsManagedByPeoEngine
+            ? (vm.PeoDetail?.Rules ?? vm.PeoMaster?.Rules ?? 0)
+            : (vm.Policy.EmpLeasingTypeCode ?? 0);
+
+        effectiveLeasingCode = await PolicySvc.GetEffectiveLeasingCodeAsync(pol);
+        effectiveLeasingSource = vm.IsManagedByPeoEngine
+            ? (vm.PeoRole == "Client" ? "PEO_DETAIL" : "PEO_MASTER")
+            : "Policy (General Tab)";
+
+        pendingFlags = vm.Wclocnams
+            .Where(w => w.PeoFlag is not null)
+            .ToDictionary(w => w.Loctypenum, w => w.PeoFlag!.PeoNameType);
+
+        if (vm.IsManagedByPeoEngine)
+            peoRelVm = await PolicySvc.GetPeoRelationshipsAsync(pol);
+
+        leasingHistory = await PolicySvc.GetLeasingCodeHistoryAsync(pol);
+        leasingChangeReason = string.Empty;
+        showReasonError = false;
+    }
+
+    // ── General Tab ──────────────────────────────────────────────────────────
+
+    async Task SaveLeasingCodeAsync()
+    {
+        generalMessage = null;
+        showReasonError = false;
+
+        if (leasingCode < 1 || leasingCode > 8)
+        {
+            generalMessage = "Please select a valid Leasing Type Code (1–8).";
+            generalIsError = true;
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(leasingChangeReason))
+        {
+            showReasonError = true;
+            return;
+        }
+
+        var (success, msg) = await PolicySvc.UpdateLeasingTypeCodeAsync(
+            vm!.Policy.PolicyNumber, (byte)leasingCode, leasingChangeReason, "prototype-user");
+
+        generalMessage = msg;
+        generalIsError = !success;
+        if (success)
+        {
+            showHistory = true;   // auto-open history after a save
+            await LoadAsync();
+        }
+    }
+
+    // ── Named Insureds Tab ───────────────────────────────────────────────────
+
+    string GetPendingFlag(string loctypenum) =>
+        pendingFlags.TryGetValue(loctypenum, out var v) ? v : string.Empty;
+
+    void SetPendingFlag(string loctypenum, string? value)
+    {
+        if (string.IsNullOrEmpty(value)) pendingFlags.Remove(loctypenum);
+        else pendingFlags[loctypenum] = value;
+    }
+
+    async Task SavePeoFlagAsync(string loctypenum)
+    {
+        namedInsuredMessage = null;
+        if (!pendingFlags.TryGetValue(loctypenum, out var peoNameType) || string.IsNullOrEmpty(peoNameType))
+        {
+            namedInsuredMessage = $"Select P or C for {loctypenum} before saving.";
+            namedInsuredIsError = true;
+            return;
+        }
+        var (success, msg) = await PolicySvc.UpsertPeoNameTypeAsync(
+            vm!.Policy.PolicyNumber, loctypenum, peoNameType, "prototype-user");
+        namedInsuredMessage = msg;
+        namedInsuredIsError = !success;
+        if (success) await LoadAsync();
+    }
+
+    async Task DeletePeoFlagAsync(string loctypenum)
+    {
+        namedInsuredMessage = null;
+        var (success, msg) = await PolicySvc.DeletePeoNameTypeAsync(vm!.Policy.PolicyNumber, loctypenum);
+        namedInsuredMessage = msg;
+        namedInsuredIsError = !success;
+        if (success) await LoadAsync();
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    static RenderFragment RoleBadge(PolicyDetailVm vm) => vm.PeoRole switch
+    {
+        "Master" => @<span class="badge bg-danger fs-6">PEO Master</span>,
+        "Client" => @<span class="badge bg-warning text-dark fs-6">PEO Client</span>,
+        _        => @<span class="badge bg-primary fs-6">Single-PEO / Standard</span>
+    };
+
+    static string LocTypeBadgeClass(string t) => t switch
+    {
+        "P" => "bg-primary",
+        "N" => "bg-success",
+        _   => "bg-secondary"
+    };
+
+    static string LeasingCodeLabel(int code) => code switch
+    {
+        1 => "Full Leasing",
+        2 => "Partial Leasing",
+        3 => "Admin Services Only",
+        4 => "Staff Leasing",
+        5 => "Employee Leasing – General",
+        6 => "Professional Employer Org",
+        7 => "Temporary Staffing",
+        8 => "Other Arrangement",
+        _ => string.Empty
+    };
+}
+

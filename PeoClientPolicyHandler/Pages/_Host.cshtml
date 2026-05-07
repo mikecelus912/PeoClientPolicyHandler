@@ -1,0 +1,12 @@
+@page "/"
+@namespace PeoClientPolicyHandler.Pages
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+@{
+    Layout = "_Layout";
+}
+
+<component type="typeof(PeoClientPolicyHandler.Components.App)" render-mode="ServerPrerendered" />
+
+@section Scripts {
+    <script src="_framework/blazor.server.js"></script>
+}

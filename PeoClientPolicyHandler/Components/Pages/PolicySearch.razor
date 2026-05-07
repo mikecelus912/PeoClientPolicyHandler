@@ -1,0 +1,137 @@
+@page "/"
+@inject PolicyService PolicySvc
+
+<PageTitle>Policy Search – PEO/Client Handler</PageTitle>
+
+<h2 class="mb-3">Policy Search</h2>
+
+<div class="row g-2 mb-4">
+    <div class="col-md-4">
+        <label class="form-label">Policy Number</label>
+        <input class="form-control" @bind="searchPolicyNumber" placeholder="e.g. WC-2024-001" />
+    </div>
+    <div class="col-md-4">
+        <label class="form-label">Policy Holder</label>
+        <input class="form-control" @bind="searchHolder" placeholder="e.g. Acme" />
+    </div>
+    <div class="col-md-2 d-flex align-items-end">
+        <button class="btn btn-primary w-100" @onclick="SearchAsync">Search</button>
+    </div>
+</div>
+
+@if (results is not null)
+{
+    @if (results.Count == 0)
+    {
+        <div class="alert alert-info">No policies found.</div>
+    }
+    else
+    {
+        <table class="table table-hover table-bordered">
+            <thead class="table-dark">
+                <tr>
+                    <th>Policy Number</th>
+                    <th>Policy Holder</th>
+                    <th>Line of Business</th>
+                    <th>PEO Role</th>
+                    <th>Leasing Code</th>
+                    <th>Eff Date</th>
+                    <th>Exp Date</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in results)
+                {
+                    <tr>
+                        <td>@r.Policy.PolicyNumber</td>
+                        <td>
+                            @r.Policy.PolicyHolder
+                            @if (r.MasterPolicyNumber is not null)
+                            {
+                                <br />
+                                <small class="text-muted">
+                                    Client of
+                                    <a href="/policy/@Uri.EscapeDataString(r.MasterPolicyNumber)">
+                                        @r.MasterPolicyNumber
+                                    </a>
+                                </small>
+                            }
+                        </td>
+                        <td>@r.Policy.LineOfBusiness</td>
+                        <td>@RoleBadge(r.PeoRole)</td>
+                        <td>
+                            @if (r.EffectiveLeasingCode.HasValue)
+                            {
+                                <span class="badge bg-info text-dark">
+                                    @r.EffectiveLeasingCode – @LeasingCodeLabel(r.EffectiveLeasingCode.Value)
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">—</span>
+                            }
+                        </td>
+                        <td>@r.Policy.EffDate.ToShortDateString()</td>
+                        <td>@r.Policy.ExpDate.ToShortDateString()</td>
+                        <td>
+                            <a class="btn btn-sm btn-outline-primary"
+                               href="/policy/@Uri.EscapeDataString(r.Policy.PolicyNumber)">
+                                Open
+                            </a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="mt-2">
+            <small class="text-muted">
+                @PeoEngineCount result(s) managed by PEO engine &nbsp;|&nbsp;
+                @SinglePeoCount single-policy PEO/Client &nbsp;|&nbsp;
+                @NonPeoCount non-PEO
+            </small>
+        </div>
+    }
+}
+
+@code {
+    string? searchPolicyNumber;
+    string? searchHolder;
+    List<PolicySearchResultVm>? results;
+
+    int PeoEngineCount  => results?.Count(r => r.PeoRole is "Master" or "Client") ?? 0;
+    int SinglePeoCount  => results?.Count(r => r.PeoRole == "Single-PEO") ?? 0;
+    int NonPeoCount     => results?.Count(r => r.PeoRole is null) ?? 0;
+
+    async Task SearchAsync()
+    {
+        results = await PolicySvc.SearchPoliciesAsync(searchPolicyNumber, searchHolder);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        results = await PolicySvc.SearchPoliciesAsync(null, null);
+    }
+
+    static RenderFragment RoleBadge(string? role) => role switch
+    {
+        "Master"     => @<span class="badge bg-danger">Master</span>,
+        "Client"     => @<span class="badge bg-warning text-dark">Client</span>,
+        "Single-PEO" => @<span class="badge bg-primary">Single-PEO</span>,
+        _            => @<span class="text-muted">—</span>
+    };
+
+    static string LeasingCodeLabel(int code) => code switch
+    {
+        1 => "Full Leasing",
+        2 => "Partial Leasing",
+        3 => "Admin Services Only",
+        4 => "Staff Leasing",
+        5 => "Employee Leasing – General",
+        6 => "Professional Employer Org",
+        7 => "Temporary Staffing",
+        8 => "Other Arrangement",
+        _ => string.Empty
+    };
+}
